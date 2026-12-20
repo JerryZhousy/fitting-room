@@ -214,6 +214,9 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/Migration.h
         src/OutfitSession.h
         src/OutfitSession.cpp
+        src/PhysicalEquip.h
+        src/PhysicalEquipPlan.h
+        src/PhysicalEquip.cpp
         src/BipedHooks.h
         src/BipedHooks.cpp
         src/RealWorn.h
@@ -1023,6 +1026,15 @@ target_include_directories(RequipFlourishTests PRIVATE src)
 add_executable(RequipDiffTests tests/test_requipdiff.cpp)
 target_compile_features(RequipDiffTests PRIVATE cxx_std_23)
 target_include_directories(RequipDiffTests PRIVATE src)
+
+# Pure-logic physical-equipment swap: the armed state machine that replaced a
+# one-frame sweep of N forced biped rebuilds. The rules worth a test are the
+# ones that fail silently - a coalesce that keeps a stale ensure list re-equips
+# a piece the player just took off, and a pacing rule that restarts on every
+# hover never lets the outfit land.
+add_executable(PhysicalEquipPlanTests tests/test_physicalequip.cpp)
+target_compile_features(PhysicalEquipPlanTests PRIVATE cxx_std_23)
+target_include_directories(PhysicalEquipPlanTests PRIVATE src)
 
 # Pure-logic hover dye preview (spec 2026-08-09): the debounce a hovered swatch
 # runs, and which node walk an armed preview substitutes into. The consult

@@ -21,21 +21,38 @@ import io
 import sys
 
 KEYS = [
-    # ---- the preview and the worn rule (user "do C", 2026-09-02) ----
-    # In lore friendly the render gate's worn rule stands down for the actor
-    # being staged while the editor is open, so a preset draws whole on a bare
-    # character in here and loses those pieces the moment the editor shuts.
-    # These say so before it happens: the Presets status line with the count,
-    # the slot row's tag, and the row's tooltip.
-    ("$FR_TryingOnBare",
-     "Trying on '%s'. Nothing is worn under %u of its %u pieces, so outside "
-     "the fitting room the lore rule hides them"),
-    ("$FR_RowPreviewOnly", "[fitting room only]"),
-    ("$FR_RowPreviewOnlyTip",
-     "Nothing you are wearing sits under this piece, so it shows in the "
-     "fitting room only. Outside, the lore rule hides it. Equip gear on a "
-     "slot this piece covers, or turn off \"Transmog needs real gear "
-     "underneath\" in Settings"),
+    # ---- the no-equipment tab (user 2026-10-21) ----
+    # With [General] bPhysicalEquip on, tab 0 used to be "Base gear" and that
+    # tab lit the very outfit the player had just equipped for real, so there
+    # was no way to look at the body. The tab means the opposite thing in that
+    # mode, and this is its caption (EditorUI's NoEquipTab/InactiveStateLabel).
+    ("$FR_StateUnequipped", "No equipment"),
+    # Physical equipment mode now turns the transmog off outside the editor
+    # (OutfitSession::PhysicalEquipStandsDownLocked), so the tooltip has to say
+    # so - otherwise "my styles stopped showing in the world" reads as a bug.
+    ("$FR_Set_PhysicalEquipTip",
+     "Add outfit items to inventory and equip physically (similar to Player "
+     "Equipment Manager). Items are removed and replaced when changing "
+     "outfits. The transmog is off in this mode: what renders is the gear "
+     "really on the character, so a piece you take off by hand comes off", True),
+    # Same change, one card away: the onboarding card named the first tab
+    # "Base gear" and said it was what the character is really wearing. In
+    # physical equipment mode that tab is now empty on purpose, so the card
+    # would name a control that is not on screen.
+    ("$FR_Tut_Outfits1",
+     "The tabs along the top are your saved outfits, and the + at the end "
+     "makes a new one. The first tab is not an outfit. It is what this "
+     "character is really wearing (with physical equipment mode on, nothing), "
+     "and you cannot edit it.", True),
+    # ---- the physical swap's delay (2026-10-21) ----
+    # The swap became deferred so closing the panel stops freezing. The wait is
+    # the player-facing half of that trade, so it gets a name and a sentence
+    # rather than a number buried in the INI.
+    ("$FR_Set_PhysicalEquipDelay", "Equip delay (seconds)"),
+    ("$FR_Set_PhysicalEquipDelayTip",
+     "How long the swap waits after the panel closes before the first piece "
+     "moves. The rest follow one every 0.1 s, so the close itself never "
+     "freezes"),
 ]
 
 

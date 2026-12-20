@@ -1,6 +1,7 @@
 #include "PCH.h"
 
 #include "Persistence.h"
+#include "PhysicalEquip.h"
 
 #include "BuildChannel.h"
 #include "Collection.h"
@@ -114,6 +115,7 @@ namespace OS::Persistence {
         // DecodeRuleState and RuleStore.h's EngineState for the two halves
         // of this record's shape.
         constexpr std::uint32_t kRecordRule = 'RULE';
+        constexpr std::uint32_t kRecordPhysicalEquip = 'PEQP';
         // This save's CHARACTER DEFAULTS: the hair, eyes and brows a character
         // falls back to, and the body they do.
         //
@@ -737,6 +739,19 @@ namespace OS::Persistence {
                         rules.size(), engineState.engineEnabled ? "engine on" : "engine off",
                         engineState.pinned ? ", pinned" : "", fields.disabledPackIds.size());
                 }
+                // ⚠ THE LEDGER, NOT THE SETTING. The swap is deferred now, so
+                // a save can land while a clear is still draining - and the
+                // player can uncheck bPhysicalEquip and save before it
+                // finishes. Gating on the setting would drop the record and
+                // leave those items in the inventory with nothing left to say
+                // they are ours. AppliedCount answers "do we still believe we
+                // own anything", which is the question this write asks.
+                if (PhysicalEquip::AppliedCount() > 0) {
+                    const auto peqpBytes = PhysicalEquip::Encode();
+                    if (!peqpBytes.empty()) {
+                        WriteRecord(a_intf, kRecordPhysicalEquip, 1, peqpBytes, "physical equipment");
+                    }
+                }
             } catch (const std::exception& e) {
                 spdlog::error("Persistence: building the rules record threw ({}); rules NOT "
                               "saved this time (previous co-save data kept).",
@@ -804,7 +819,7 @@ namespace OS::Persistence {
                     type != kRecordDefBody && type != kRecordKnownAck &&
                     type != kRecordDyeAck && type != kRecordSkin &&
                     type != kRecordOvlBase && type != kRecordMkBase &&
-                    type != kRecordSkinHold && type != kRecordSex) {
+                    type != kRecordSkinHold && type != kRecordSex && type != kRecordPhysicalEquip) {
                     continue;
                 }
                 std::uint32_t len = 0;
@@ -1279,6 +1294,12 @@ namespace OS::Persistence {
                     }
                     continue;
                 }
+                if (type == kRecordPhysicalEquip) {
+                    if (version == 1) {
+                        PhysicalEquip::Decode(bytes);
+                    }
+                    continue;
+                }
                 if (type == kRecordRule) {
                     // A version we don't understand, or bytes that don't
                     // decode cleanly, are refused exactly like every other
@@ -1747,6 +1768,7 @@ namespace OS::Persistence {
             // written; nothing called it. The 'HPBS' record is what puts THIS
             // save's own captures back a moment later.
             HeadPart::Clear();
+            PhysicalEquip::OnRevert();
             // The face half of any in-flight capture was aimed at the
             // character being torn down: its SaveCharacter, settling after
             // this load, would snapshot the INCOMING character's head under

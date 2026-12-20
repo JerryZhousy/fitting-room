@@ -606,6 +606,22 @@ namespace OS {
     inline constexpr std::uint32_t kNeverStyleMask = 0;
     inline constexpr std::uint32_t kNeverHideMask  = MaskForEditorSlot(39);
 
+    // ⚠ THE ONLY BIPED OBJECTS A HIDE CAN EVER FLAG, AND BOTH EXCLUSIONS ARE
+    // OTHER OWNERS. The body-class slots are hidden by RE-STAGING SKIN over
+    // them rather than by a node flag, so a show sweep that reset them would
+    // fight the skin path; the never-hide slots are the shield, which the
+    // Presets preview culls and must be left to it. Everything outside this
+    // mask is somebody else's flag.
+    //
+    // ⚠ ONE DEFINITION, TWO READERS. BipedHooks publishes the show sweep from
+    // it every styled pass, and OutfitSession restores the same set when the
+    // display goes EMPTY (see ApplyPlayerRefresh) - the case the per-pass sweep
+    // cannot cover, because an empty display takes the vanilla path and no pass
+    // runs at all. Two copies of this mask would drift into nodes that one half
+    // culls and the other never shows.
+    inline constexpr std::uint32_t kCullableAttachmentMask =
+        ~(kBodySkinMask | kNeverHideMask);
+
     // Most armor styles may render without real gear in that slot. A shield is
     // different: it is a render-only replacement for an actually equipped
     // gameplay shield, never a way to conjure one.

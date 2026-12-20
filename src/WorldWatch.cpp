@@ -6,6 +6,7 @@
 #include "MakeupApi.h"         // ReassertSkinTone: the held tone, between head builds
 #include "OverlayApi.h"        // RunNodePropertyPush: the layers a skin repaint took
 #include "OverlayReconcile.h"  // OS-233: Tick, the repair's armed check
+#include "PhysicalEquip.h"    // RunPending: the physical swap, one item per slice
 #include "RaceMenuMorphApi.h"  // RunPushUpProbe: does our key survive OBody
 #include "RealWorn.h"
 #include "RefreshGate.h"
@@ -1184,6 +1185,14 @@ namespace OS::WorldWatch {
             // lift back once the rebuild has finished. Silent unless a rebuild
             // armed it, and a no-op when the key survived.
             OutfitSession::RunPushUpReassert();
+            // ⚠⚠ THE FIFTH, AND THE ONE THAT ACTUALLY NEEDED A CLOCK. The
+            // physical-equipment swap is real inventory work: unequip, add and
+            // equip, each with a forced biped rebuild. Doing it where it was
+            // requested put all of that on the frame that closed the editor,
+            // which froze for about a second. Armed here and drained one item
+            // per slice, the panel closes instantly and the outfit lands over
+            // the next second or so. Silent and free when nothing is armed.
+            PhysicalEquip::RunPending();
             if (!player || !player->Get3D()) {
                 // Same gate Evaluate uses. Forget the baseline too, so the first
                 // sample after a load is treated as a baseline rather than as a

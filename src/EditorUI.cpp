@@ -70,6 +70,7 @@
 #include "PresetPreviewPolicy.h"
 #include "PresetStore.h"
 #include "PresetTooltip.h"  // the Presets hover, which IS the deleted detail column
+#include "RealWorn.h"      // what the no-equipment tab is allowed to hide
 #include "REAugments.h"  // WeaponParentNodeName, for the weapon shot
 #include "RuleStore.h"
 #include "RulesUI.h"
@@ -4152,6 +4153,124 @@ namespace OS::EditorUI {
 
         [[nodiscard]] bool TargetIsPlayer() { return !g_target.npc.has_value(); }
 
+        // ⚠ TAB 0 IS "NO EQUIPMENT" ONCE PHYSICAL EQUIPMENT MODE IS ON, and
+        // the reason is that its old meaning has nowhere left to point. Tab 0
+        // has always meant "the actor's real gear, no Fitting Room outfit
+        // applied". With [General] bPhysicalEquip the outfit IS the real gear -
+        // the items are added to the inventory and equipped for real - so that
+        // tab lit up the very outfit the player had just applied, and the body
+        // underneath became impossible to look at from this editor. The tab
+        // therefore turns into its opposite in that mode: nothing equipped.
+        //
+        // ⚠ PLAYER ONLY. PhysicalEquip::SyncPlayer is player-only, so a
+        // follower's base gear is still real base gear and tab 0 must keep
+        // saying so.
+        //
+        // ⚠ THE PLAYER HALF IS PASSED IN AT ONE CALL SITE. SwitchTarget stages
+        // the incoming target's tab-0 buffer BEFORE g_target names that target,
+        // so asking TargetIsPlayer() there would answer for the actor being
+        // left and hand a follower's "Base gear" to the player, or the reverse.
+        [[nodiscard]] bool NoEquipTabFor(bool a_targetIsPlayer) {
+            return a_targetIsPlayer && Settings::GetSingleton().physicalEquip;
+        }
+
+        [[nodiscard]] bool NoEquipTab() { return NoEquipTabFor(TargetIsPlayer()); }
+
+        // Tab 0's caption, wherever it is drawn: the strip, the baseline
+        // pane's plaque, the action bar and the footer status all ask here so
+        // the four cannot drift apart about what the lit tab is called.
+        [[nodiscard]] const char* InactiveStateLabel(bool a_noEquip) {
+            return a_noEquip ? "$FR_StateUnequipped"_T : "$FR_StateEquipped"_T;
+        }
+
+        [[nodiscard]] const char* InactiveStateLabel() {
+            return InactiveStateLabel(NoEquipTab());
+        }
+
+        // ⚠ WHAT THE APPLIED OUTFIT PUT ON, AND NOTHING ELSE (user 2026-11-01).
+        // Tab 0 means "the Fitting Room outfit is off", NOT "the actor is
+        // naked": a piece no outfit names - something the player equipped from
+        // their own bag, another mod's gear - is not this tab's to hide, and
+        // taking it off was the complaint. The slots to hide are exactly the
+        // coverage of the ACTIVE outfit's styles, which in physical equipment
+        // mode are the pieces this system really equipped.
+        //
+        // ⚠ COVERAGE, NOT THE ANCHOR BIT. One ARMO can dress several slots and
+        // the engine stages it across all of them (StyleCoverageOf), so a robe
+        // anchored on 32 that also owns 46/56 has to go as a whole or the tab
+        // shows three quarters of it.
+        //
+        // ⚠ READ BEFORE THE DEACTIVATION - afterwards there is no active outfit
+        // left to ask. Called only for the player's tab; a follower's library
+        // is a different one and her tab 0 is still base gear.
+        [[nodiscard]] std::uint32_t AppliedOutfitCoverage(OutfitSession& a_session) {
+            const auto  snap   = a_session.SnapshotLibrary();
+            const auto* active = snap.Active();
+            if (!active) {
+                return 0;
+            }
+            std::uint32_t dressed = 0;
+            active->ForEachStyle([&](std::uint32_t a_bit, const StyleRefKey& a_key) {
+                if (a_key.Empty()) {
+                    return;
+                }
+                auto* bound = StyleRef::ResolveAny(a_key);
+                auto* armo  = bound ? bound->As<RE::TESObjectARMO>() : nullptr;
+                // An unresolvable key (a plugin that went missing) falls back to
+                // its anchor slot: hiding nothing is better than hiding a slot
+                // the piece never occupied.
+                dressed |= armo ? StyleCoverageOf(armo) : (1u << a_bit);
+            });
+            return dressed;
+        }
+
+        // What the actor really has on, in biped bits. Read-only and cheap: one
+        // walk of the actor's own entry list, no GetInventory map build. The
+        // editor already reads worn armour from this thread for the add menu's
+        // "from base gear" row, and this is the same data.
+        [[nodiscard]] std::uint32_t WornCoverageOfTarget() {
+            auto* const actor   = CurrentTargetActor();
+            auto* const changes = actor ? actor->GetInventoryChanges() : nullptr;
+            return changes ? SnapshotRealWorn(changes).coverage : 0;
+        }
+
+        // The staged buffer for tab 0. Base gear is a plain passthrough Outfit
+        // - the real gear shows through every slot. The no-equipment state is
+        // a hidden one instead, the same primitive the add menu's empty row and
+        // Hide All use: a passthrough here would draw whatever the actor still
+        // has on (the physically equipped outfit, until the sync catches up)
+        // and the whole point of the tab is the outfit being off.
+        //
+        // ⚠⚠ MEASURED COVERAGE, NOT "EVERY EDITABLE SLOT" (user 2026-11-01:
+        // "胸部拉丝" and gear equipped outside the fitting room going
+        // invisible, both after visiting this tab and leaving). Hiding a slot
+        // that holds NOTHING is not free. The body-class slots (32/33/37) are
+        // hidden by RE-STAGING THE RACE SKIN over them, so a blanket mask
+        // re-stages the body mesh on a character who is already bare, on every
+        // rebuild, for as long as the tab is lit - which is what deformed the
+        // chest. Everything else is a kHidden flag on a partClone, and those
+        // are only cleared by a pass that runs when an outfit is effective.
+        //
+        // a_hideMask is the caller's answer to "what did the outfit put on";
+        // it is intersected with what is really worn here for the body-class
+        // reason above. Zero means hide nothing, which is the harmless
+        // direction - showing a piece is never as bad as corrupting a body.
+        void StageInactiveState(bool a_noEquip, std::uint32_t a_hideMask) {
+            g_staged      = Outfit{};
+            g_staged.name = InactiveStateLabel(a_noEquip);
+            const std::uint32_t hide = a_noEquip ? (EditableHideMask() & a_hideMask &
+                                                    WornCoverageOfTarget())
+                                                 : 0u;
+            if (hide) {
+                HideSlots(g_staged, hide);
+            }
+        }
+
+        // No outfit to ask about: nothing of ours is on, so nothing is hidden.
+        void StageInactiveState(bool a_noEquip) { StageInactiveState(a_noEquip, 0); }
+
+        void StageInactiveState() { StageInactiveState(NoEquipTab()); }
+
         // The user picked a look by hand (Task 12) - pin the rules engine.
         // a_name empty means they took the outfit off. ALWAYS route a manual
         // pick through this instead of calling WorldWatch::NotifyManualPick
@@ -4406,12 +4525,27 @@ namespace OS::EditorUI {
         // The immutable first tab is not an Outfit. It is the library's
         // existing inactive state, so selecting it cannot be renamed, edited,
         // deleted, exported, or consume one of the saved outfit slots.
+        //
+        // ⚠ IT DOES NOT TOUCH THE INVENTORY (user 2026-10-21). An earlier cut
+        // called PhysicalEquip::ClearAll here so "No equipment" was true in the
+        // game and not only on screen, and the user took that out: this tab is
+        // for LOOKING at the body, and picking it should not spend the items
+        // the last outfit put in the bag. What it does instead is exactly what
+        // the old Base-gear tab did - deactivate the library - and the sync in
+        // OutfitSession::ApplyPlayerRefresh removes the applied items by itself
+        // once staging ends and the inactive library reaches it. Do not put the
+        // ClearAll back to "fix" that: it is the same outcome, one editor-close
+        // later, and without the inventory churn while the player is browsing.
         void SelectEquippedGear(OutfitSession& a_session) {
+            // ⚠ THE OUTFIT COVERAGE IS READ BEFORE THE DEACTIVATION, because
+            // there is no active outfit left to ask afterwards. See
+            // AppliedOutfitCoverage for why the player's own gear stays on.
+            const std::uint32_t dressed =
+                NoEquipTab() ? AppliedOutfitCoverage(a_session) : 0u;
             WithCurrentLibrary(a_session, [](OutfitLibrary& a_lib) {
                 a_lib.Deactivate();
             });
-            g_staged      = Outfit{};
-            g_staged.name = "$FR_StateEquipped"_T;
+            StageInactiveState(NoEquipTab(), dressed);
             BeginStagingCurrent(a_session, g_staged);
             g_dirty       = false;
             g_renaming    = false;
@@ -5992,8 +6126,11 @@ namespace OS::EditorUI {
             if (const auto* active = snap.Active()) {
                 g_staged = *active;
             } else {
-                g_staged      = Outfit{};
-                g_staged.name = "$FR_StateEquipped"_T;
+                // ⚠ NoEquipTabFor, not NoEquipTab: g_target is still the
+                // target being LEFT (it is assigned below this branch), and
+                // physical equipment mode only ever makes the PLAYER's tab 0
+                // mean "nothing equipped".
+                StageInactiveState(NoEquipTabFor(!t.npc));
             }
             g_targetLibrary = OutfitLibrary{};
             g_forceSelect =
@@ -6032,8 +6169,9 @@ namespace OS::EditorUI {
             if (const auto* active = g_targetLibrary.Active()) {
                 g_staged = *active;
             } else {
-                g_staged      = Outfit{};
-                g_staged.name = "$FR_StateEquipped"_T;
+                // A follower's tab 0 is always her real gear; the same
+                // before-g_target reason as the player branch above.
+                StageInactiveState(NoEquipTabFor(!t.npc));
             }
             g_forceSelect =
                 OutfitTabs::ForcedSelectionForActive(g_targetLibrary.ActiveIndex());
@@ -6664,8 +6802,7 @@ namespace OS::EditorUI {
         if (const auto* active = snap.Active()) {
             g_staged = *active;
         } else {
-            g_staged      = Outfit{};
-            g_staged.name = "$FR_StateEquipped"_T;
+            StageInactiveState();
         }
         g_dirty = false;
         g_history.Reset(g_staged);  // undo baseline = the outfit we opened on
@@ -15979,8 +16116,7 @@ namespace OS::EditorUI {
                     if (const auto* active = snap.Active()) {
                         g_staged = *active;
                     } else {
-                        g_staged      = Outfit{};
-                        g_staged.name = "$FR_StateEquipped"_T;
+                        StageInactiveState();
                     }
                     g_history.Reset(g_staged);  // undo is per-outfit; this is a different one
                     RefreshStagedClaims();
@@ -16117,8 +16253,17 @@ namespace OS::EditorUI {
             // Tab 0 is the actor's actual equipped gear. This maps to
             // OutfitLibrary::Deactivate(), not to an empty mutable Outfit, so
             // it sits outside the saved-outfit cap and has no edit actions.
+            //
+            // ⚠ IN PHYSICAL EQUIPMENT MODE IT IS "NO EQUIPMENT" INSTEAD (see
+            // NoEquipTab): the label, and the glyph with it, are the pair that
+            // has to change together, or a tab reading "No equipment" would
+            // still carry the undo-alt gear arrow that means "revert to what
+            // you are wearing". Eye-slash is the same statement Hide All makes
+            // - nothing of this outfit is showing - which is exactly what the
+            // tab now stages.
             const std::string equippedLabel =
-                Icons::Utf8(Icons::kRealGear) + " " + "$FR_StateEquipped"_T;
+                Icons::Utf8(NoEquipTab() ? Icons::kEyeSlash : Icons::kRealGear) + " " +
+                InactiveStateLabel();
             const bool canAdd = snap.Count() < kMaxOutfits;
 
             // ⚠⚠ THE ADD BUTTON IS NOT IN THIS LIST ANY MORE, and that is the
@@ -17785,10 +17930,18 @@ namespace OS::EditorUI {
             FUCK::SetCursorPosY(std::max(
                 OS::ui::WindowPadding().y,
                 FUCK::GetContentRegionAvail().y * 0.30f));
-            for (const auto& line : WrapToWidth(
-                     "This is the actor's real equipment with no Fitting Room outfit "
-                     "applied. Select a saved outfit tab to edit it, or use + to create one.",
-                     messageW)) {
+            // ⚠ TWO STATES, TWO SENTENCES. The no-equipment tab takes the
+            // FITTING ROOM outfit off, not the actor's clothes: gear the player
+            // equipped themselves stays on, so the sentence must not promise a
+            // bare body.
+            const char* const baselineText =
+                NoEquipTab()
+                    ? "The Fitting Room outfit is off. Anything you equipped yourself "
+                      "is still on - select a saved outfit tab to dress the actor, or "
+                      "use + to create one."
+                    : "This is the actor's real equipment with no Fitting Room outfit "
+                      "applied. Select a saved outfit tab to edit it, or use + to create one.";
+            for (const auto& line : WrapToWidth(baselineText, messageW)) {
                 FUCK::SetCursorPosX(
                     baseX + (availX - FUCK::CalcTextSize(line.c_str()).x) * 0.5f);
                 FUCK::TextDisabled("%s", line.c_str());
@@ -17805,7 +17958,7 @@ namespace OS::EditorUI {
             // ⚠ A PLAQUE, NOT A CONTROL. Always disabled, and the result is
             // discarded on purpose - it is here to hold the action bar's shape
             // while the equipped baseline is showing.
-            (void)ChamferPanel::Button("$FR_StateEquipped"_T, 0.0f, true);
+            (void)ChamferPanel::Button(InactiveStateLabel(), 0.0f, true);
             FUCK::EndDisabled();
             DrawFootNote();
             // The Close button went with the one on the main footer; see there.
@@ -22279,7 +22432,7 @@ namespace OS::EditorUI {
         } else if (actualGear) {
             FUCK::BeginDisabled(true);
             // The plaque again; see the equipped-baseline pane for why.
-            (void)ChamferPanel::Button("$FR_StateEquipped"_T, 0.0f, true);
+            (void)ChamferPanel::Button(InactiveStateLabel(), 0.0f, true);
             FUCK::EndDisabled();
         } else if (autoApplying) {
             // No Apply button here, and no DISABLED Apply button either. A
@@ -22650,7 +22803,7 @@ namespace OS::EditorUI {
         // half, per the translations note on the cost tooltip above.
         const char* const shortText =
             mode == OS::CostMode::kCharge ? "Not enough charge" : "$FR_NoGold"_T;
-        const char* const statusText = actualGear   ? "$FR_StateEquipped"_T
+        const char* const statusText = actualGear   ? InactiveStateLabel()
                                        : !g_dirty     ? "$FR_Saved"_T
                                          : cantAfford ? shortText
                                                       : "$FR_Unsaved"_T;

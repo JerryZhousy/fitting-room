@@ -66,6 +66,23 @@ namespace OS {
         // reaches fresh installs only.
         static constexpr float kUiScaleDefault = 0.63f;
 
+        // How long the physical-equipment swap waits after it is requested
+        // before its first item moves. ⚠ THIS IS NOT A COSMETIC DELAY. The swap
+        // used to happen inline, and N forced biped rebuilds on the frame that
+        // closed the editor froze it for about a second; the wait is what puts
+        // that work in the background, and the drain then moves ONE ITEM PER
+        // 100 ms heartbeat slice (PhysicalEquip.cpp).
+        //
+        // ⚠ THE DEFAULT IS THE FLOOR (user 2026-10-21), and that is the right
+        // shape now that the pacing is what removes the freeze rather than the
+        // wait. The delay only exists so the swap does not start on the very
+        // frame the panel closes; anything longer is the player watching their
+        // old outfit for no reason. The ceiling stays generous for anyone who
+        // wants the change to land after they have walked away from the menu.
+        static constexpr float kPhysicalEquipDelayMin     = 0.5f;
+        static constexpr float kPhysicalEquipDelayMax     = 3.0f;
+        static constexpr float kPhysicalEquipDelayDefault = 0.5f;
+
         static Settings& GetSingleton();
 
         void Load();  // kDataLoaded
@@ -192,6 +209,11 @@ namespace OS {
         // outfits from rendering, which is not a thing to do to someone on an
         // update.
         bool requireWornForStyles{ false };
+        bool physicalEquip{ false };        // [General] bPhysicalEquip - add items to inventory and equip physically
+        // [General] fPhysicalEquipDelaySeconds - how long the swap waits before
+        // its first item, so the panel close is never the frame that pays for
+        // it. Clamped to the range above on load and again at every use.
+        float physicalEquipDelaySeconds{ kPhysicalEquipDelayDefault };
         // ⚠ ON BY DEFAULT, because the behaviour it enables is the one the user
         // asked for and the one without it is the surprise (OS-142). A preset
         // stages wholesale, so slots it does not name fall through to real worn
@@ -1106,20 +1128,20 @@ namespace OS {
         // at every stage boundary and would suspend or resume in the middle of a
         // scene rather than at its edges.
         //
-        // ⚠ THE BARE NAMES AND NOT THE PLAYER ONES, WHICH IS A DECISION.
-        // AnimationStarting already covers a scene the player is in as well as
-        // one they are not, because SexLab sends both; adding
-        // PlayerAnimationStarting beside it would suspend twice for one player
-        // scene. Reach for the Player variants only if a scene with no player in
-        // it turns out to suspend the player's transmog.
+        // ⚠ THE PLAYER-SPECIFIC NAMES TO ONLY SUSPEND FOR PLAYER SCENES.
+        // SexLab sends PlayerAnimationStarting, PlayerAnimationEnding, and
+        // PlayerAnimationEnd only when the player character is part of the scene,
+        // while the bare names fire for NPC-only scenes as well. Using the Player
+        // variants prevents third-party NPC scenes from stripping the player's
+        // transmog outfit.
         bool        sceneCompat{ true };  // [Scene] bSceneCompat
         // [Scene] sSuspendEvents
         std::string sceneSuspendEvents{
-            "ostim_start,AnimationStarting,OutfitSlots_SuspendTransmog"
+            "ostim_start,PlayerAnimationStarting,OutfitSlots_SuspendTransmog"
         };
         // [Scene] sResumeEvents
         std::string sceneResumeEvents{
-            "ostim_end,AnimationEnding,AnimationEnd,OutfitSlots_ResumeTransmog"
+            "ostim_end,PlayerAnimationEnding,PlayerAnimationEnd,OutfitSlots_ResumeTransmog"
         };
 
         // [Physics] How strongly a SHOWN outfit's chest piece takes the breast

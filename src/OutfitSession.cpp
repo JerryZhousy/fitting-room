@@ -1,4 +1,5 @@
 #include "OutfitSession.h"
+#include "PhysicalEquip.h"
 
 #if defined(FR_BODY_STUDIO)
 #include "BodyMeshPath.h"      // BuiltBodyMeshKey: which body is actually worn
@@ -938,7 +939,53 @@ namespace OS {
             // a C++ throw is caught and logged instead (engine AVs are still
             // handled by CrashGuard around the kick, not here).
             try {
+                // ⚠ ARM THE PHYSICAL SWAP BEFORE THE REBUILD, NOT AFTER IT
+                // (user 2026-10-31). The rebuild below is SYNCHRONOUS, and what
+                // it draws now depends on whether the ledger has converged:
+                // PhysicalEquipStandsDownLocked hands the transmog over to the
+                // real equipment as soon as the swap has landed. Arming first
+                // means a refresh that CHANGED the outfit is rendered by the
+                // transmog - which already describes the new outfit - for the
+                // half second the drain waits, instead of showing the previous
+                // outfit for real and then snapping.
+                if (auto* const player = RE::PlayerCharacter::GetSingleton()) {
+                    auto& session = OutfitSession::GetSingleton();
+                    // ⚠⚠ null FROM ActiveOutfitFor MEANS TWO OPPOSITE THINGS.
+                    // It answers null when the player chose no outfit, AND when
+                    // a scene or a race switch suspended the override
+                    // (EffectiveLocked's own early-outs). Handing that null to
+                    // SyncPlayer reads as "equip nothing", and both of those
+                    // transitions post a refresh - so an unguarded call strips
+                    // every physical item the moment a scene starts. Ask why it
+                    // is null before acting on it.
+                    if (!session.IsStaging() && !SceneGuard::Active() &&
+                        !session.IsSuspended()) {
+                        const auto active = session.ActiveOutfitFor(player);
+                        PhysicalEquip::SyncPlayer(active ? &*active : nullptr);
+                    }
+                }
                 REAug::RefreshPlayer(Settings::GetSingleton().sceneKick);
+                // ⚠ THE EMPTY DISPLAY STILL OWES A RESTORE (user 2026-11-01).
+                // A hide is a kHidden flag on a partClone, and the only thing
+                // that ever clears one is the show sweep inside the styled pass
+                // - which is reached through IsActive(), so it does not run at
+                // all once no outfit is effective. The "No equipment" tab is
+                // the one state that hides nodes and leaves the library
+                // INACTIVE, so closing the editor on it left every culled piece
+                // hidden for good: the engine REUSES partClones, so gear
+                // equipped afterwards stayed invisible too (field report; in
+                // the 18:00 session ten culls and not one "restored node" line
+                // after them). Sweep here, where the state that produced the
+                // culls has just been dropped.
+                {
+                    auto& session = OutfitSession::GetSingleton();
+                    if (!session.IsActive()) {
+                        if (auto* const player = RE::PlayerCharacter::GetSingleton()) {
+                            BipedPost::QueueObjectNodeShow(player->GetHandle(),
+                                                           kCullableAttachmentMask);
+                        }
+                    }
+                }
                 QueuePlayerBodyStateAfterRefresh();
                 // The chest the override shows may have changed class against
                 // the worn one; keep CBPC's armor-state read on the SHOWN
@@ -1041,6 +1088,52 @@ namespace OS {
             return &composed_;
         }
         return base;
+    }
+
+    bool OutfitSession::PhysicalEquipStandsDownLocked() const {
+        // ⚠ THE TRANSMOG STANDS DOWN WHEN THE OUTFIT IS ALREADY ON THE ACTOR AS
+        // REAL ITEMS (user 2026-10-31, "turn the transmog off while physical
+        // equipment mode is on so I can take gear off by hand"). Two reasons,
+        // and the second is the one that was asked for:
+        //
+        //   1. A style would clone an ARMO that is already worn, which is a
+        //      copy of a copy for no gain.
+        //   2. A clone draws whether or not the player still has the piece on.
+        //      Unequipping a helmet by hand changed nothing on screen, because
+        //      the styled clone kept drawing over the empty slot. With the
+        //      display set empty the hooks find nothing to style and nothing to
+        //      hide, so the engine's own equipment is what renders and taking
+        //      something off actually shows.
+        //
+        // ⚠ ANYTHING THE EDITOR IS PREVIEWING IS EXEMPT, AND BOTH HALVES ARE
+        // LOAD-BEARING. The player's own staged outfit is the obvious one -
+        // the fitting room shows what you are choosing before you spend it. The
+        // follower MANNEQUIN is the other: an unloaded follower's outfit is
+        // rendered on the player's body through the same display set, and
+        // standing it down would leave that editor page with no preview at all.
+        // Only the APPLIED outfit - the one really on the player - stands down.
+        // ⚠ AND NOT UNTIL THE SWAP HAS LANDED. Physical items move one per
+        // heartbeat slice after the close delay, so standing the transmog down
+        // the instant staging ends would show the OLD outfit, then the new one
+        // arriving a piece at a time. Gating on the ledger means the transmog
+        // covers the swap and drops on the frame the last piece lands, when the
+        // real equipment and the transmog finally describe the same character.
+        const bool standsDown = Settings::GetSingleton().physicalEquip &&
+                                !playerMannequin_ && !(staged_ && stagedForPlayer_) &&
+                                PhysicalEquip::Settled();
+
+        // ⚠ ONE LINE PER TRANSITION, NOT PER CALL. This is asked on every biped
+        // rebuild and again by the first-person pass, so a per-call line would
+        // bury the log it exists to make readable. The transition is the line
+        // that answers "is the stand-down being consulted at all" in a support
+        // log, which is otherwise a question only the source can answer.
+        static std::atomic<bool> logged{ false };
+        if (logged.exchange(standsDown, std::memory_order_relaxed) != standsDown) {
+            spdlog::info("OutfitSession: physical equipment mode - transmog {}.",
+                         standsDown ? "stands down, the real gear renders"
+                                    : "takes over again");
+        }
+        return standsDown;
     }
 
     OutfitSession::BodyDisplay OutfitSession::DisplayBody() const {
@@ -1628,6 +1721,22 @@ namespace OS {
     DisplaySet OutfitSession::Display() const {
         std::scoped_lock l(lock_);
         const auto* o = EffectiveLocked();
+        // ⚠ AN EMPTY SET IS NOT "NOTHING IS WORN" - it is "style nothing, hide
+        // nothing", which is exactly the vanilla render the hooks fall back to
+        // when no outfit is active. See PhysicalEquipStandsDownLocked for why
+        // physical equipment mode asks for it.
+        if (PhysicalEquipStandsDownLocked()) {
+            // ⚠ BUT NOT A BLANK ONE. The outfit's HAIR mode is not equipment:
+            // it is the "hide my hair under this helmet" statement the player
+            // authored on the outfit, and physical mode changes what the armour
+            // is, not what they said about their hair. Everything that draws or
+            // hides GEOMETRY stands down; this one field rides through.
+            DisplaySet d;
+            if (o) {
+                d.hair = o->hair;
+            }
+            return d;
+        }
         return o ? ComputeDisplaySet(*o, blocklist_) : DisplaySet{};
     }
 
@@ -1636,6 +1745,13 @@ namespace OS {
         std::vector<std::pair<std::uint32_t, StyleRefKey>> snapshot;
         {
             std::scoped_lock l(lock_);
+            // Same stand-down as Display(), and it has to be here as well: the
+            // consumers gate on the display's styleMask, but a caller that
+            // walks the styles for its own reasons (the dye pass, the 1P arm
+            // pass) must not be told about clones nobody is going to draw.
+            if (PhysicalEquipStandsDownLocked()) {
+                return;
+            }
             const auto* o = EffectiveLocked();
             if (!o) {
                 return;
@@ -2025,6 +2141,11 @@ namespace OS {
     bool OutfitSession::IsStaging() const {
         std::scoped_lock l(lock_);
         return staged_.has_value();
+    }
+
+    bool OutfitSession::IsSuspended() const {
+        std::scoped_lock l(lock_);
+        return suspended_;
     }
 
     std::optional<RE::ActorHandle> OutfitSession::StagingTarget() const {

@@ -625,15 +625,10 @@ namespace OS {
             // visible, because a styled slot is precisely where the clone
             // survives the refresh.
             //
-            // ⚠ SCOPED TO WHAT THIS SYSTEM CAN CULL. Clearing kHidden across all
-            // 32 armour objects would fight two other owners: the body-class
-            // slots are hidden by re-staging skin rather than by a flag, and the
-            // shield's object is culled by the Presets preview, whose suppressed
-            // set is (1 << kBitShield) | weapons. kNeverHideMask is exactly the
-            // shield, so subtracting both leaves only the slots a hide here can
-            // ever have flagged.
-            constexpr std::uint32_t kCullableAttachments =
-                ~(kBodySkinMask | kNeverHideMask);
+            // ⚠ SCOPED TO WHAT THIS SYSTEM CAN CULL, and the mask now lives in
+            // SlotMask.h so OutfitSession can run the SAME sweep when the
+            // display goes empty and this pass never runs (kCullableAttachmentMask).
+            constexpr std::uint32_t kCullableAttachments = kCullableAttachmentMask;
             // headDisplaced joins the explicit hides here and NOT in the
             // DisplaySet, because it is measured off this pass's biped and so
             // cannot be known when the DisplaySet is computed. It is bounded to

@@ -336,6 +336,13 @@ namespace OS {
         void CommitStaging();   // player: staged -> active outfit; NPC: upsert into the base's library
         void DiscardStaging();
         [[nodiscard]] bool IsStaging() const;
+        // ⚠ THE OTHER REASON EffectiveLocked ANSWERS null, AND THE ONE THAT
+        // LOOKS IDENTICAL FROM OUTSIDE. A scene or a race switch suspends the
+        // whole override, so EffectiveLocked returns null - the same answer as
+        // "the player chose no outfit". A caller that turns null into "equip
+        // nothing" therefore STRIPS the player, which is why the physical
+        // equipment sync asks this before reading the active outfit.
+        [[nodiscard]] bool IsSuspended() const;
 
         // Who staging currently targets (nullopt when not staging). The player
         // handle for the player path; an NPC's handle otherwise. Editor reads
@@ -550,6 +557,14 @@ namespace OS {
         // scratch storage a prior return may point into. Copy out what you
         // need (or finish using the pointer) before either happens.
         [[nodiscard]] const Outfit* EffectiveLocked() const;
+
+        // ⚠ TRUE WHEN THE OUTFIT IS ON THE ACTOR AS REAL EQUIPMENT, so the
+        // transmog has nothing left to do and must stand down (user
+        // 2026-10-31). Only [General] bPhysicalEquip can make this true, and
+        // only for an APPLIED outfit: a staged one still renders as a
+        // transmog, because the editor has to show the player what they are
+        // choosing before it spends anything. Call under lock_.
+        [[nodiscard]] bool PhysicalEquipStandsDownLocked() const;
 
         // Index of the outfit named a_name in library_, or -1 when a_name
         // is empty or matches nothing. Call under lock_.

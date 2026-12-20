@@ -84,6 +84,18 @@ namespace OS {
             ini.GetBoolValue("General", "bDyeUnlocksShared", dyeUnlocksShared);
         requireWornForStyles =
             ini.GetBoolValue("General", "bRequireWornForStyles", requireWornForStyles);
+        physicalEquip =
+            ini.GetBoolValue("General", "bPhysicalEquip", physicalEquip);
+        physicalEquipDelaySeconds = static_cast<float>(ini.GetDoubleValue(
+            "General", "fPhysicalEquipDelaySeconds",
+            static_cast<double>(physicalEquipDelaySeconds)));
+        // ⚠ CLAMPED HERE AS WELL AS AT EVERY USE. A hand-edited 0 would put the
+        // whole swap back on the frame that closed the editor, which is the
+        // freeze this setting exists to remove; a 30 would leave the player in
+        // the old gear long enough to look broken.
+        physicalEquipDelaySeconds = std::clamp(physicalEquipDelaySeconds,
+                                               kPhysicalEquipDelayMin,
+                                               kPhysicalEquipDelayMax);
         // ⚠⚠ THE INSTALLER SHIPPED FOUR OF THE PLAYSTYLE'S FIVE FIELDS UNTIL
         // 2026-08-27, and the one it left out defaults to the lore value. So a
         // Free-form install came up with the collection filter ON: the browser
@@ -725,6 +737,14 @@ namespace OS {
                          "off leaves it on disk");
         ini.SetBoolValue("General", "bRequireWornForStyles", requireWornForStyles,
                          "; a style only shows if you wear real gear under some part of it");
+        ini.SetBoolValue("General", "bPhysicalEquip", physicalEquip,
+                         "; add outfits to inventory and equip physically (similar to PEM)");
+        ini.SetDoubleValue(
+            "General", "fPhysicalEquipDelaySeconds",
+            static_cast<double>(physicalEquipDelaySeconds),
+            "; how long the physical swap waits after the panel closes before its "
+            "first item moves. It then swaps one item every 0.1 s, so the close "
+            "itself never freezes. 0.5 to 3.0");
         ini.SetBoolValue("General", "bHideEquippedOnImport", hideEquippedOnImport,
                          "; when a preset does not cover a slot, hide the gear you "
                          "really have on there, so an imported set does not arrive "

@@ -16,7 +16,8 @@
 #include "EditorStyle.h"    // PlayUISound, the rebuild button's click cue
 #include "FramePolicy.h"   // the corner setting maps to the wire value here
 #include "FuckCompat.h"    // ui::TextDisabledWrapped, the greyed-out reason line
-#include "OutfitSession.h"  // to re-dress on the settings that change what renders
+#include "OutfitSession.h"
+#include "PhysicalEquip.h"  // to re-dress on the settings that change what renders
 #include "Persistence.h"  // SyncSharedDyeUnlocks, the moment sharing is switched on
 #include "PreviewCache.h"      // ForgetAll, the in-memory half of that button
 #include "PreviewDiskCache.h"  // RebuildAll, behind the rebuild-previews button
@@ -422,6 +423,36 @@ namespace OS::SettingsUI {
                             EditorStyle::PlayUISound("UIMenuCancel");
                         }
                     }
+                }
+
+                FUCK::SeparatorText("$FR_Set_EquipModeHdr"_T);
+                if (FUCK::Checkbox("$FR_Set_PhysicalEquip"_T, &cfg.physicalEquip)) {
+                    dirty = true;
+                    if (!cfg.physicalEquip) {
+                        OS::PhysicalEquip::ClearAll(true);
+                    } else {
+                        // ⚠ FORCED: ticking the box is the player asking for
+                        // this now, and the settings pane can be reached while
+                        // the editor is staging a preview. Without the flag the
+                        // drain would stand down until the panel closed and the
+                        // checkbox would look broken.
+                        OS::PhysicalEquip::SyncPlayer(
+                            OS::OutfitSession::GetSingleton().SnapshotLibrary().Active(),
+                            /*a_forceWhileStaging=*/true);
+                    }
+                }
+                Tip("$FR_Set_PhysicalEquipTip"_T);
+                // Only meaningful while the mode is on, and shown right under
+                // the switch that turns it on rather than in a timing section
+                // nobody would connect to this.
+                if (cfg.physicalEquip) {
+                    if (FUCK::SliderFloat("$FR_Set_PhysicalEquipDelay"_T,
+                                          &cfg.physicalEquipDelaySeconds,
+                                          Settings::kPhysicalEquipDelayMin,
+                                          Settings::kPhysicalEquipDelayMax, "%.1f s")) {
+                        dirty = true;
+                    }
+                    Tip("$FR_Set_PhysicalEquipDelayTip"_T);
                 }
 
                 FUCK::EndTabItem();

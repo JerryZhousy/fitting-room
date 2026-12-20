@@ -3,7 +3,11 @@ REM Builds and runs the pure-logic test executables ONLY.
 REM Deliberately never builds the FittingRoom target, whose POST_BUILD step
 REM copies the DLL into the live game folder.
 REM
-REM The target list must stay the SAME eighty-four suites tools/build.bat runs. It
+REM The target list must stay the SAME eighty-seven suites tools/build.bat runs. It
+REM
+REM ⚠ 2026-10-21: the list held EIGHTY-SIX before PhysicalEquipPlanTests was added,
+REM so the count had drifted two behind the eighty-four written here. Corrected in
+REM the same edit that added the suite, which is the only way this tripwire works.
 REM
 REM ⚠ THE COUNT ABOVE WAS ITSELF STALE ON 2026-08-25, reading eighty-four while
 REM the list held eighty-three. The tripwire is only a tripwire if it is
@@ -76,7 +80,7 @@ echo === CONFIGURE START ===
 "%CM%" --preset release
 if %errorlevel% neq 0 goto :fail
 echo === BUILD START ===
-"%CM%" --build build/release --target BuildChannelReleaseTests BuildChannelDevTests BuildChannelFeatureTests BodyStudioProofDataTests BodyMorphPlanTests BodySlideCatalogTests BodyPresetStoreTests BodyFitTests BodyMeshPathTests OutfitTests PersistenceTests JsonCodecTests SetDetectorTests ShapeOverlayTests OverlayPlanTests SkinPlanTests OverlayTransformTests OverlayLocationsTests MakeupPlanTests BodyMorphCatalogTests BodyMorphTriTests DyeCardQueueTests FramePolicyTests HeadPartSlotPlanTests HeadShotPlanTests HostGuardTests OutfitTabStripTests UiScaleMigrationTests PresetTooltipTests PagePolicyTests EditorGateTests TutorialPlanTests KeyboardArbiterTests WeaponSlotsTests NpcSessionTests NpcHairPlanTests HeadPartPlanTests FsmpBridgeTests RefreshGateTests DyePreviewTests DwellAckTests FaceWaitTests ChamferPolicyTests UndoRedoPlanTests ApparelPreviewWireTests DyeFlashTests RequipFlourishTests RequipDiffTests DyeGateTests DyeQualityTests DyeRampTests DyeBlendTests DyeKeyTests DyeStrengthTests PbrPearlTests SeamstoneChargeTests DyeSchemesTests DyePaletteTests MyDyesTests PreviewGridTests DyeGridTests DyeConditionsTests DyeStatDeedTests DyeUnlocksTests DyeHistoryTests DyeRulesTests DyeRequirementsTests DyePromotionTests ShowcaseTabsTests RuleModelTests RuleEngineTests RuleCodecTests AdvancedConditionParseTests TextEntryTests HeadPartLadderTests PresetSceneTests PreviewScopesTests SharedDyeUnlocksTests DirectEntryTests MeasuredGhostsTests PortraitPlanTests PresetBrowseTests ProfileCodecTests ProfilePlanTests ProfileStoreTests SkinBindPoseTests
+"%CM%" --build build/release --target BuildChannelReleaseTests BuildChannelDevTests BuildChannelFeatureTests BodyStudioProofDataTests BodyMorphPlanTests BodySlideCatalogTests BodyPresetStoreTests BodyFitTests BodyMeshPathTests OutfitTests PersistenceTests JsonCodecTests SetDetectorTests ShapeOverlayTests OverlayPlanTests SkinPlanTests OverlayTransformTests OverlayLocationsTests MakeupPlanTests BodyMorphCatalogTests BodyMorphTriTests DyeCardQueueTests FramePolicyTests HeadPartSlotPlanTests HeadShotPlanTests HostGuardTests OutfitTabStripTests UiScaleMigrationTests PresetTooltipTests PagePolicyTests EditorGateTests TutorialPlanTests KeyboardArbiterTests WeaponSlotsTests NpcSessionTests NpcHairPlanTests HeadPartPlanTests FsmpBridgeTests RefreshGateTests DyePreviewTests DwellAckTests FaceWaitTests ChamferPolicyTests UndoRedoPlanTests ApparelPreviewWireTests DyeFlashTests RequipFlourishTests RequipDiffTests DyeGateTests DyeQualityTests DyeRampTests DyeBlendTests DyeKeyTests DyeStrengthTests PbrPearlTests SeamstoneChargeTests DyeSchemesTests DyePaletteTests MyDyesTests PreviewGridTests DyeGridTests DyeConditionsTests DyeStatDeedTests DyeUnlocksTests DyeHistoryTests DyeRulesTests DyeRequirementsTests DyePromotionTests ShowcaseTabsTests RuleModelTests RuleEngineTests RuleCodecTests AdvancedConditionParseTests TextEntryTests HeadPartLadderTests PresetSceneTests PreviewScopesTests SharedDyeUnlocksTests DirectEntryTests MeasuredGhostsTests PortraitPlanTests PresetBrowseTests ProfileCodecTests ProfilePlanTests ProfileStoreTests SkinBindPoseTests PhysicalEquipPlanTests
 if %errorlevel% neq 0 goto :fail
 echo === TESTS START ===
 build\release\BuildChannelReleaseTests.exe
@@ -219,6 +223,8 @@ if %errorlevel% neq 0 goto :fail
 build\release\ProfileStoreTests.exe
 if %errorlevel% neq 0 goto :fail
 build\release\SkinBindPoseTests.exe
+if %errorlevel% neq 0 goto :fail
+build\release\PhysicalEquipPlanTests.exe
 if %errorlevel% neq 0 goto :fail
 build\release\PresetBrowseTests.exe
 if %errorlevel% neq 0 goto :fail
